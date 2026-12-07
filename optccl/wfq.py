@@ -20,6 +20,27 @@ def physical_edges(spatial_edge, switches):
     return hops
 
 
+def lane_phys_map(lanes, reverse=False):
+    """Physical sub-edges per lane.
+
+    ``reverse`` un-mirrors a time-reversed fan-in tree. A ReduceScatter (or an
+    AllReduce fan-in half) is decomposed on the time-reversed graph so it comes
+    out as an out-tree, which leaves every lane edge pointing *backwards* along
+    the wire. The bytes -- and the link capacity they consume -- belong to the
+    opposite physical edge. Mirroring the two directions of a link carry equal
+    bounds, so this is invisible on a self-reflective topology and decisive on
+    one whose directions differ (an asymmetric switch uplink/downlink).
+    """
+    out = {}
+    for lane_id, lane in lanes.items():
+        se = lane["spatial"]
+        switches = lane["metadata"].get("switches", [])
+        if reverse:
+            se, switches = (se[1], se[0]), switches[::-1]
+        out[lane_id] = physical_edges(se, switches)
+    return out
+
+
 def _admit_transmissions(edge_queues, get_phys_edges, capacity_phys):
     remaining = defaultdict(int)
     frontier = []
@@ -204,7 +225,7 @@ def trim_schedule(schedule, delivered_order, required_chunks):
     return trimmed
 
 
-def wfq_load_counts(trees, demand, C, K, R, bucket_extra=1.0):
+def wfq_load_counts(trees, demand, C, K, R, bucket_extra=1.0, reverse_phys=False):
     """Count-based WFQ load profile for one origin.
 
     Instead of moving individual chunks through the queues, each lane carries an integer
@@ -248,10 +269,7 @@ def wfq_load_counts(trees, demand, C, K, R, bucket_extra=1.0):
                 "root_lanes": root_lanes,
                 "lane_successors": dict(fwd_tree),
                 "lanes": lanes,
-                "phys": {
-                    lid: physical_edges(l["spatial"], l["metadata"].get("switches", []))
-                    for lid, l in lanes.items()
-                },
+                "phys": lane_phys_map(lanes, reverse_phys),
             }
         )
     if not infos:
@@ -371,11 +389,12 @@ def wfq_load_counts(trees, demand, C, K, R, bucket_extra=1.0):
 
 
 def wfq_schedule_from_counts(
-    trees, demand, C, K, R, required_chunks=None, bucket_extra=1.0, path_mode=False
+    trees, demand, C, K, R, required_chunks=None, bucket_extra=1.0, path_mode=False,
+    reverse_phys=False,
 ):
     """Materialize a step schedule from the count sim's admission decisions."""
     logger.info("WFQ (from counts)")
-    infos = _build_count_infos(trees, demand, C, K)
+    infos = _build_count_infos(trees, demand, C, K, reverse_phys=reverse_phys)
     if not infos:
         return {}
 
@@ -469,7 +488,7 @@ def wfq_schedule_from_counts(
     return {step: dict(edge_map) for step, edge_map in schedule.items()}
 
 
-def _build_count_infos(trees, demand, C, K):
+def _build_count_infos(trees, demand, C, K, reverse_phys=False):
     """Per-tree count-sim state: BFS spanning tree successors (so each lane is fed once per
     chunk), physical edges, rate, chunk count, and rate-paced introduction schedule."""
     infos = []
@@ -511,10 +530,7 @@ def _build_count_infos(trees, demand, C, K):
                 # Lanes actually fed (BFS-reachable from the roots): every chunk crosses exactly
                 # these, so a chunk is delivered once the slowest of them has sent it.
                 "fed": set(visited),
-                "phys": {
-                    lid: physical_edges(l["spatial"], l["metadata"].get("switches", []))
-                    for lid, l in lanes.items()
-                },
+                "phys": lane_phys_map(lanes, reverse_phys),
             }
         )
     return infos
@@ -582,7 +598,7 @@ def _count_admit(st, t, edge_load, C):
 
 def wfq_allreduce_load_counts(rs_trees, ag_trees, demand, C, K, R, bucket_extra=1.0):
     """Count-based combined reduce-scatter + all-gather load profile for all_reduce."""
-    rs_infos = _build_count_infos(rs_trees, demand, C, K)
+    rs_infos = _build_count_infos(rs_trees, demand, C, K, reverse_phys=True)
     ag_infos = _build_count_infos(ag_trees, demand, C, K)
     if not rs_infos and not ag_infos:
         return {}, 0
@@ -751,7 +767,7 @@ def wfq_allreduce_schedule_from_counts(
 ):
     """Count-based materialized schedule for paired all_reduce."""
     logger.info("WFQ AllReduce (from counts)")
-    rs_infos = _build_count_infos(rs_trees, demand, C, K)
+    rs_infos = _build_count_infos(rs_trees, demand, C, K, reverse_phys=True)
     ag_infos = _build_count_infos(ag_trees, demand, C, K)
     if not rs_infos or not ag_infos:
         return {}, {}
@@ -848,7 +864,8 @@ def wfq_allreduce_schedule_from_counts(
 
 
 def wfq_schedule(
-    trees, demand, C, K, R, required_chunks=None, bucket_extra=1.0, emit=None
+    trees, demand, C, K, R, required_chunks=None, bucket_extra=1.0, emit=None,
+    reverse_phys=False,
 ):
     """If ``emit`` is given, each admitted transmission is streamed to
     ``emit(t, se, tid, chunk_id, meta)`` instead of being stored, and an empty schedule
@@ -894,12 +911,7 @@ def wfq_schedule(
     # crosses, and aggregate rate/capacity per physical edge so that lanes
     # sharing a switch uplink/downlink draw from the same budget.
     for info in tree_infos:
-        info["lane_phys"] = {
-            lane_id: physical_edges(
-                lane["spatial"], lane["metadata"].get("switches", [])
-            )
-            for lane_id, lane in info["lanes"].items()
-        }
+        info["lane_phys"] = lane_phys_map(info["lanes"], reverse_phys)
 
     r_phys = defaultdict(float)
     for info in tree_infos:
@@ -1041,7 +1053,7 @@ def wfq_allreduce_schedule(rs_trees, ag_trees, demand, C, K, R, bucket_extra=1.0
     if not rs_trees or not ag_trees:
         return {}, {}
 
-    def _build_infos(trees):
+    def _build_infos(trees, reverse_phys=False):
         infos = []
         for tree_id, (edge_list, volume, _) in enumerate(trees):
             x_tau = volume * demand
@@ -1052,12 +1064,7 @@ def wfq_allreduce_schedule(rs_trees, ag_trees, demand, C, K, R, bucket_extra=1.0
                 build_tree_dag(edge_list)
             )
             rate = x_tau / (K * C)
-            lane_phys = {
-                lane_id: physical_edges(
-                    lane["spatial"], lane["metadata"].get("switches", [])
-                )
-                for lane_id, lane in lanes.items()
-            }
+            lane_phys = lane_phys_map(lanes, reverse_phys)
             infos.append(
                 {
                     "id": tree_id,
@@ -1073,7 +1080,7 @@ def wfq_allreduce_schedule(rs_trees, ag_trees, demand, C, K, R, bucket_extra=1.0
             )
         return infos
 
-    rs_tree_infos = _build_infos(rs_trees)
+    rs_tree_infos = _build_infos(rs_trees, reverse_phys=True)
     ag_tree_infos = _build_infos(ag_trees)
 
     if not rs_tree_infos or not ag_tree_infos:

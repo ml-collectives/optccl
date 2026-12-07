@@ -131,6 +131,10 @@ def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=
     decomposed_trees = decompose_trees(top, g, f, w, collective, gurobi_env, cfg, R)
     switches = set(top.components) - top.storage_nodes
     wfq_input_trees = post_process_trees(decomposed_trees, switches)
+    # A reduce_scatter flow was time-reversed before decomposition (see
+    # postprocess), so its lane edges run against the wire; the load and the
+    # capacity it consumes belong to the opposite physical edge.
+    mirrored = collective == "reduce_scatter"
 
     if not write_schedule:
         analysis = count_tree_overhead(
@@ -140,6 +144,7 @@ def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=
             cfg.uniform_chunk_size,
             cfg.step_schedule_K,
             R,
+            reverse_phys=mirrored,
         )
         return None, analysis
 
@@ -156,9 +161,11 @@ def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=
                 cfg.step_schedule_K,
                 R,
                 required_chunks=cfg.total_data_size / cfg.uniform_chunk_size,
+                reverse_phys=mirrored,
             )
         sched = collect_wfq_scheds(
-            scheds, cfg.uniform_chunk_size, top.ECs, expand=expand
+            scheds, cfg.uniform_chunk_size, top.ECs, expand=expand,
+            reverse_edges=mirrored,
         )
     else:
         sched = collect_raw_tree_scheds(
@@ -167,6 +174,7 @@ def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=
             cfg.step_schedule_K,
             top.ECs,
             expand=expand,
+            reverse_edges=mirrored,
         )
     analysis = (
         analyze_step_loads(sched, top)
@@ -178,6 +186,7 @@ def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=
             cfg.uniform_chunk_size,
             cfg.step_schedule_K,
             R,
+            reverse_phys=mirrored,
         )
     )
     return sched, analysis

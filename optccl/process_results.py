@@ -136,7 +136,7 @@ def analyze_bc_step_load(bc_step_load, n_steps):
 
 
 def stream_tree_overhead(
-    trees_by_origin, top, demand, C, K, R, *, required_chunks=None
+    trees_by_origin, top, demand, C, K, R, *, required_chunks=None, reverse_phys=False
 ):
     """Compute the step-schedule overhead WITHOUT materializing the full schedule."""
     edge_to_bcs = defaultdict(list)
@@ -167,6 +167,7 @@ def stream_tree_overhead(
             R,
             required_chunks=required_chunks,
             emit=emit,
+            reverse_phys=reverse_phys,
         )
 
         for pe, tload in edge_step_load.items():
@@ -198,8 +199,12 @@ def _expand_edge_load_over_ec(edge_step_load, ec, edge_to_bcs, bc_step_load):
                 fl[t] += load
 
 
-def tree_bc_step_load(trees_by_origin, top, demand, C, K, R):
-    """Per-(bandwidth-constraint, step) load table for a tree (or path) decomposition."""
+def tree_bc_step_load(trees_by_origin, top, demand, C, K, R, reverse_phys=False):
+    """Per-(bandwidth-constraint, step) load table for a tree (or path) decomposition.
+
+    ``reverse_phys`` marks a time-reversed fan-in decomposition, whose lane
+    edges point backwards along the wire -- see ``wfq.lane_phys_map``.
+    """
     edge_to_bcs = defaultdict(list)
     for bc in top.bandwidth_constraints:
         for e in bc.edges:
@@ -209,16 +214,20 @@ def tree_bc_step_load(trees_by_origin, top, demand, C, K, R):
     n_steps = 0
     for ec in top.ECs:
         o = ec.gpus[0]
-        edge_load, ns = wfq_load_counts(trees_by_origin[o], demand, C, K, R)
+        edge_load, ns = wfq_load_counts(
+            trees_by_origin[o], demand, C, K, R, reverse_phys=reverse_phys
+        )
         n_steps = max(n_steps, ns)
         _expand_edge_load_over_ec(edge_load, ec, edge_to_bcs, bc_step_load)
 
     return bc_step_load, n_steps
 
 
-def count_tree_overhead(trees_by_origin, top, demand, C, K, R):
+def count_tree_overhead(trees_by_origin, top, demand, C, K, R, reverse_phys=False):
     """Overhead via the count-based WFQ sim."""
-    bc_step_load, n_steps = tree_bc_step_load(trees_by_origin, top, demand, C, K, R)
+    bc_step_load, n_steps = tree_bc_step_load(
+        trees_by_origin, top, demand, C, K, R, reverse_phys=reverse_phys
+    )
     return analyze_bc_step_load(bc_step_load, n_steps)
 
 
@@ -521,7 +530,7 @@ def ec_expansion_metadata(top):
     ]
 
 
-def collect_wfq_scheds(scheds, chunk_size, ECs, expand=True):
+def collect_wfq_scheds(scheds, chunk_size, ECs, expand=True, reverse_edges=False):
     logger.info("Collecting schedules")
     full_schedule = defaultdict(lambda: defaultdict(list))
 
@@ -540,12 +549,16 @@ def collect_wfq_scheds(scheds, chunk_size, ECs, expand=True):
             for step in scheds[o]:
                 for edge in scheds[o][step]:
                     ei, ej = edge
+                    if reverse_edges:
+                        ei, ej = ej, ei
                     mapped_edge = (ec.shift_fn(ei, i), ec.shift_fn(ej, i))
 
                     for transmission in scheds[o][step][edge]:
                         tree_id = transmission["tree_id"]
                         chunk_id = transmission["chunk_id"]
                         switches = transmission["metadata"]["switches"]
+                        if reverse_edges:
+                            switches = switches[::-1]
                         dests = transmission["metadata"]["dests"]
 
                         if (tree_id, chunk_id) in chunk_mapping:
@@ -563,7 +576,9 @@ def collect_wfq_scheds(scheds, chunk_size, ECs, expand=True):
     return full_schedule
 
 
-def collect_raw_tree_scheds(trees_by_origin, demand, K, ECs, expand=True):
+def collect_raw_tree_scheds(
+    trees_by_origin, demand, K, ECs, expand=True, reverse_edges=False
+):
     # first, do the pipelining.
     sched = {}
     for o, trees in trees_by_origin.items():
@@ -595,10 +610,14 @@ def collect_raw_tree_scheds(trees_by_origin, demand, K, ECs, expand=True):
             for step in sched[o]:
                 for edge in sched[o][step]:
                     ei, ej = edge
+                    if reverse_edges:
+                        ei, ej = ej, ei
                     mapped_edge = (ec.shift_fn(ei, i), ec.shift_fn(ej, i))
 
                     for transmission in sched[o][step][edge]:
                         chunk_no, chunk_size, switches, dests = transmission
+                        if reverse_edges:
+                            switches = switches[::-1]
                         mapped_switches = [ec.shift_fn(sw, i) for sw in switches]
                         mapped_dests = {ec.shift_fn(dest, i) for dest in dests}
                         full_schedule[step][mapped_edge].append(
