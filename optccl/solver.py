@@ -267,7 +267,7 @@ def all_gather_lp(top: Topology, R=None, cfg: Config = None, gurobi_env=None):
     if gurobi_env is None:
         gurobi_env = make_gurobi_env(cfg)
     if R is None:
-        R = ag.determine_throughput(top, gurobi_env, reverse=True)
+        R = ag.achievable_rate_bound(top, gurobi_env)
     if cfg.strengthen:
         return _strengthened_all_gather_lp(top, R, cfg, gurobi_env)
     m, f, w, g, solve_time, R = ag.all_gather_mirrored_dw(
@@ -488,7 +488,7 @@ def reduce_scatter_lp(top: Topology, R=None, cfg: Config = None, gurobi_env=None
     if gurobi_env is None:
         gurobi_env = make_gurobi_env(cfg)
     if R is None:
-        R = ag.determine_throughput(top, gurobi_env)
+        R = ag.achievable_rate_bound(top, gurobi_env)
     if cfg.strengthen:
         return _strengthened_reduce_scatter_lp(top, R, cfg, gurobi_env)
     m, f, w, g, solve_time, R = rs.reduce_scatter_mirrored_dw(
@@ -515,7 +515,7 @@ def all_reduce_lp(top: Topology, R=None, cfg: Config = None, gurobi_env=None):
         gurobi_env = make_gurobi_env(cfg)
     if cfg.all_reduce_via_reflection:
         if top.is_self_reflective():
-            lp_R = ag.determine_throughput(top, gurobi_env) if R is None else R / 2
+            lp_R = ag.achievable_rate_bound(top, gurobi_env) if R is None else R / 2
             if cfg.strengthen:
                 res = _strengthened_all_gather_lp(top, lp_R, cfg, gurobi_env)
                 res["rval"] = res["lp_rval"] * 2
@@ -540,8 +540,7 @@ def all_reduce_lp(top: Topology, R=None, cfg: Config = None, gurobi_env=None):
             "reduce_scatter LPs instead of reflecting the all_gather solution."
         )
         if R is None:
-            R_ag = ag.determine_throughput(top, gurobi_env, reverse=True)
-            R_rs = ag.determine_throughput(top, gurobi_env)
+            R_ag = R_rs = ag.achievable_rate_bound(top, gurobi_env)
         else:
             R_ag = R_rs = R / 2
         if cfg.strengthen:
@@ -601,9 +600,7 @@ def all_reduce_lp(top: Topology, R=None, cfg: Config = None, gurobi_env=None):
         if R is None:
             # The paired LP runs both phases against shared bandwidth, so its
             # budget is the sum of the per-phase bounds.
-            R = ag.determine_throughput(
-                top, gurobi_env, reverse=True
-            ) + ag.determine_throughput(top, gurobi_env)
+            R = 2 * ag.achievable_rate_bound(top, gurobi_env)
         if cfg.strengthen:
             return _strengthened_all_reduce_paired_lp(top, R, cfg, gurobi_env)
         m, f1, w1, f2, w2, g, solve_time, R = ar.all_reduce_mirrored_dw(

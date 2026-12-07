@@ -205,3 +205,20 @@ def determine_throughput(top: Topology, gurobi_env, reverse=False):
             "flow); check the topology's connectivity and bandwidth constraints"
         )
     return 1 / limit
+
+
+def achievable_rate_bound(top: Topology, gurobi_env):
+    """Tightest single-link relaxation bound on schedule length per unit of data.
+
+    ``determine_throughput`` prices one direction at a time: forward bounds a
+    GPU's ingress, reversed bounds its egress. Both are valid lower bounds on
+    time, so the usable budget is the larger of the two. Taking only one hands
+    the LP a rate it cannot meet whenever the two directions differ -- an
+    asymmetric switch uplink/downlink, say -- which surfaces as "R is below the
+    collective's achievable rate". On a self-reflective topology the two
+    coincide, so this leaves the symmetric case untouched.
+    """
+    return max(
+        determine_throughput(top, gurobi_env),
+        determine_throughput(top, gurobi_env, reverse=True),
+    )
