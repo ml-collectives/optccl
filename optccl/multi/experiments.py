@@ -21,6 +21,53 @@ def _seconds(raw):
     return None if raw is None else raw / _KB_PER_GB
 
 
+def _attribution(analyses):
+    """Per-constraint overhead attribution, in the report's seconds.
+
+    The headline ``ideal_latency`` is the solver's R: a rate the whole workload
+    was solved against, and for ``joint`` the rate the caller bisected to. It is
+    not what ``realized_latency`` sits above. The ``ideal_latency`` here is the
+    volume lower bound -- max over bandwidth groups of total/bound -- drawn from
+    the same step-load table as the realized figure, so this ratio is a real
+    overhead. Judging the realized schedule against R instead mixes two
+    different objects, and can come out negative.
+
+    ``ideal_bc`` names the group whose volume sets that bound: the cut the
+    workload is actually against. ``bottleneck_bc`` names the group with the
+    worst single step, which is what a longer horizon or more buffering could
+    smooth; when the two differ, the gap is burstiness rather than capacity.
+    """
+    out = {}
+    for label, an in (analyses or {}).items():
+        out[label] = {
+            "ideal_latency": _seconds(an["ideal_latency"]),
+            "ideal_bc": an["ideal_bc"],
+            "realized_latency": _seconds(an["realized_latency_variable"]),
+            "realized_latency_uniform": _seconds(an["realized_latency"]),
+            "overhead": an["overhead_variable"],
+            "overhead_uniform": an["overhead"],
+            "bottleneck_bc": an["bottleneck_bc"],
+            "bottleneck_step": an["bottleneck_step"],
+            "bottleneck_burstiness": an["bottleneck_burstiness"],
+            "n_steps": an["n_steps"],
+            "step_lengths": {str(k): _seconds(v)
+                             for k, v in an["step_lengths"].items()},
+            "per_bc": [
+                {
+                    "name": d["name"],
+                    "bound": d["bound"],
+                    "ideal_latency": _seconds(d["ideal_latency"]),
+                    "peak_ratio": d["peak_ratio"],
+                    "mean_ratio": d["mean_ratio"],
+                    "burstiness": d["burstiness"],
+                    "active_steps": d["active_steps"],
+                }
+                for d in an["per_bc"]
+            ],
+        }
+    return out
+
+
 def _report(
     mode,
     workload_name,
@@ -42,6 +89,7 @@ def _report(
         "components": components,
         "breakdown": breakdown,
         "solve_time": solve_time,
+        "attribution": _attribution(analyses),
         "_analyses": analyses or {},
     }
 
@@ -150,8 +198,8 @@ def _solve_group(wl, gname, entries, gurobi_env, cfg, demand_arg, T):
         sub, f_sol, w_sol, demand_arg, R_g, gurobi_env, cfg, T
     )
     merged = merge_step_aligned([load for load, _ns in fam_loads.values()])
-    scal, _an = summarize(merged, max(ns for _load, ns in fam_loads.values()))
-    return R_g, scal["realized_latency"], t_solve
+    scal, an = summarize(merged, max(ns for _load, ns in fam_loads.values()))
+    return R_g, scal["realized_latency"], t_solve, an
 
 
 def _process_additive(mode, key_attr, wl, gurobi_env, cfg):
@@ -164,6 +212,7 @@ def _process_additive(mode, key_attr, wl, gurobi_env, cfg):
     total_solve = 0.0
     components = {}
     breakdown = {}
+    analyses = {}
     for gname, entries in _grouped(wl, key_attr).items():
         repeats = 1
         if mode == "concat":
@@ -174,9 +223,10 @@ def _process_additive(mode, key_attr, wl, gurobi_env, cfg):
                     f"sequential_repeats ({sorted(rset)})"
                 )
             repeats = rset.pop()
-        R_g, real_raw, t_solve = _solve_group(
+        R_g, real_raw, t_solve, an = _solve_group(
             wl, gname, entries, gurobi_env, cfg, da, T
         )
+        analyses[gname] = an
         ideal += repeats * R_g * s
         realized += repeats * _seconds(real_raw)
         total_solve += t_solve
@@ -196,6 +246,7 @@ def _process_additive(mode, key_attr, wl, gurobi_env, cfg):
         components=components,
         breakdown=breakdown,
         solve_time=total_solve,
+        analyses=analyses,
     )
 
 
