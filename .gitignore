@@ -4,12 +4,18 @@ pyrightconfig.json
 .idea/
 *.swp
 *~
+.claude/
 
-# Personal config — may contain Gurobi WLS credentials.
-# Only the example template and the build config are tracked.
+# Personal config. May hold Gurobi WLS credentials, so this stays default-deny.
+# The experiment configs are tracked: they carry solver semantics the numbers
+# depend on (n_workers, all_reduce_via_reflection), and while ignored a lost
+# edit never shows up in git status. Keep WLS credentials in gurobi.lic or
+# GRB_LICENSE_FILE rather than in a tracked toml.
 *.toml
 !optccl.example.toml
 !pyproject.toml
+!optccl.toml
+!viz.toml
 
 # Gurobi license / credentials
 gurobi.lic
@@ -42,6 +48,9 @@ dist/
 *.log
 
 # Generated solver outputs / caches
+# One glob rather than a pattern per experiment: enumerating them is how
+# oversub_out/ stayed untracked by the ignore and tracked by git.
+*_out*/
 sol_*.json
 process_*.json
 topology_*.json
