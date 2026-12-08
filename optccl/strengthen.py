@@ -3,7 +3,8 @@ from collections import defaultdict
 
 import gurobipy as gp
 
-from .topologies import EC, BandwidthConstraint, Topology
+from .errors import OptcclError
+from .topologies import EC, Topology
 
 logger = logging.getLogger(__name__)
 
@@ -468,7 +469,17 @@ def apply_strengthening(base_top: Topology, state: StrengthenState, T) -> Topolo
                 if pr not in seen_e:
                     seen_e.add(pr)
                     edges.append(pr)
-        bcs.append(BandwidthConstraint(bc.name, edges, bc.bound))
+        # A residency bound follows the same rule as a link bound: every
+        # instance of the component's persistence edge draws on the one
+        # physical buffer. Duplication can move that edge off the diagonal (an
+        # in-split sends layer t's copies into layer t+1's self-tagged copy),
+        # so the instance map resolves it, not the (x, x) spelling.
+        if bc.per_step and not edges:
+            raise OptcclError(
+                f"strengthening left node capacity {bc.name!r} with no "
+                f"persistence edges; the bound would be silently vacuous"
+            )
+        bcs.append(bc.with_edges(edges))
 
     new_top = Topology(components, capabilities, nics, edge_data, bcs)
     new_top.dest_filter = dest_filter
@@ -549,7 +560,7 @@ def merge_strengthened_topologies(base_top: Topology, tops) -> Topology:
                 if e not in eseen:
                     eseen.add(e)
                     edges.append(e)
-        bcs.append(BandwidthConstraint(bc.name, edges, bc.bound))
+        bcs.append(bc.with_edges(edges))
 
     merged = Topology(components, capabilities, nics, edge_data, bcs)
     dest_filter = {}

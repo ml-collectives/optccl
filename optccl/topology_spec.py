@@ -8,6 +8,7 @@ from .errors import OptcclError
 from .serialize import _des_node, deserialize_topology, load_topology, save_topology
 from .topologies import (
     BandwidthConstraint,
+    NodeCapacity,
     ReductionConstraint,
     Topology,
     generate_ecs,
@@ -95,6 +96,25 @@ def build_base_topology(data: dict) -> Topology:
     for rc in data.get("reduction_constraints", []):
         node = _des_node(rc["node"])
         bcs.append(ReductionConstraint(rc["name"], node, rc["bound"], edge_data))
+
+    for comp in data["components"]:
+        if "capacity" not in comp:
+            continue
+        cid = _des_node(comp["id"])
+        caps = capabilities[cid]
+        if "storage" not in caps and "gpu" not in caps:
+            raise OptcclError(
+                f"component {comp['id']!r} sets 'capacity' but has no 'storage' "
+                f"capability -- data cannot sit there, so there is nothing to bound"
+            )
+        cap = comp["capacity"]
+        if isinstance(cap, bool) or not isinstance(cap, (int, float)) or cap < 0:
+            raise OptcclError(
+                f"component {comp['id']!r} has capacity {cap!r}; expected a "
+                f"non-negative number of per-GPU shards"
+            )
+        # The persistence self-loop is where residency shows up.
+        bcs.append(NodeCapacity(repr(cid), [(cid, cid)], cap))
 
     top = Topology(components, capabilities, nics, edge_data, bcs)
     top.add_ECs(generate_ecs(top))

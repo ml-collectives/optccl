@@ -2,7 +2,13 @@ import json
 import logging
 
 from .errors import OptcclError
-from .topologies import Topology, EC, BandwidthConstraint, ReductionConstraint
+from .topologies import (
+    Topology,
+    EC,
+    BandwidthConstraint,
+    NodeCapacity,
+    ReductionConstraint,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,16 +52,20 @@ def _ser_constraint(bc) -> dict:
     }
     if bc.kind != "bandwidth":
         d["kind"] = bc.kind
+    if bc.kind == "reduction":
         d["node"] = _ser_node(bc.node)
     return d
 
 
 def _des_constraint(bc, edge_data):
     edges = [(_des_node(e[0]), _des_node(e[1])) for e in bc["edges"]]
-    if bc.get("kind") == "reduction":
+    kind = bc.get("kind")
+    if kind == "reduction":
         return ReductionConstraint(
             bc["name"], _des_node(bc["node"]), bc["bound"], edge_data
         )
+    if kind == "capacity":
+        return NodeCapacity(bc["name"], edges, bc["bound"])
     return BandwidthConstraint(bc["name"], edges, bc["bound"])
 
 

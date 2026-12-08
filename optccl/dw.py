@@ -382,13 +382,24 @@ def _mirrored_dw(
                     f"RMP is infeasible (R below the achievable rate).",
                     level=logging.WARNING,
                 )
+                hint = ""
+                if top.node_capacities:
+                    # Capacity rows do not scale with R, so neither -r nor the
+                    # rate retry can relieve them -- say so rather than let the
+                    # caller chase the rate.
+                    hint = (
+                        " This topology also has node capacities, which bound a "
+                        "single timestep's residency and so do not loosen with "
+                        "R; if one of those is binding, raise the capacity or "
+                        "the time horizon instead."
+                    )
                 raise RmpInfeasibleError(
                     f"{name} RMP infeasible after Phase 1 "
                     f"(residual artificial slack {slack_sum:.3e}). R is below the "
                     f"collective's achievable rate on this topology -- the default "
                     f"capacity bound can be unachievable when copy/reduce "
                     f"capabilities differ (e.g. reduce_scatter with copy-only mem "
-                    f"nodes). Pass a larger -r."
+                    f"nodes). Pass a larger -r.{hint}"
                 )
             break
 
