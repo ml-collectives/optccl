@@ -925,7 +925,13 @@ def decompose_trees(
     time_limit = top.n * top.n / 4
 
     edge_list = list(eidx)
-    bc_list = top.bandwidth_constraints
+    # Reduction rows are enforced in the LP only. The decomposer's master
+    # redistributes an already-feasible flow into trees, and its fan-in family
+    # is time-reversed here -- which flips a reduction row's +/-1 sense. Rather
+    # than carry a silently-inverted constraint, they are dropped and the
+    # realized combining work is verified after the fact (see
+    # verify_reduction_bounds in process_results).
+    bc_list = [bc for bc in top.bandwidth_constraints if bc.kind == "bandwidth"]
     bc_bounds = np.array([bc.bound for bc in bc_list], dtype=float)
     bc_edge_sets = [dict(bc.coeffs) for bc in bc_list]
     pooled_w_rhs = (not full_budget) or (len(top.ECs) != 1)

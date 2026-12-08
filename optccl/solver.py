@@ -2,6 +2,7 @@ import logging
 
 from .topologies import Topology, validate_ecs
 from .config import Config, make_gurobi_env
+from .errors import OptcclError
 from .strengthen import (
     StrengthenState,
     apply_strengthening,
@@ -43,6 +44,7 @@ from .process_results import (
     count_path_overhead,
     count_allreduce_overhead,
     ec_expansion_metadata,
+    verify_reduction_bounds,
 )
 
 logger = logging.getLogger(__name__)
@@ -127,6 +129,32 @@ def _allreduce_paired_schedule(
     return sched, analysis
 
 
+def _report_reduction_bounds(trees, top, cfg, R, *, reverse_phys):
+    """Log what the decomposition actually combined at each reduce node.
+
+    The decomposer drops reduction rows, so exceeding one is possible and shows
+    up only here. A small overshoot is the usual tree-decomposition slack; a
+    large one means the schedule is not realizable on the declared hardware.
+    """
+    rows = verify_reduction_bounds(
+        trees,
+        top,
+        cfg.total_data_size,
+        cfg.uniform_chunk_size,
+        cfg.step_schedule_K,
+        R,
+        reverse_phys=reverse_phys,
+    )
+    for r in rows:
+        level = logging.WARNING if r["ratio"] > 1.01 else logging.INFO
+        logger.log(
+            level,
+            "reduction %s at %s: realized %.4g of %.4g budget (%.1f%%)",
+            r["name"], r["node"], r["realized"], r["budget"], 100 * r["ratio"],
+        )
+    return rows
+
+
 def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=False):
     decomposed_trees = decompose_trees(top, g, f, w, collective, gurobi_env, cfg, R)
     switches = set(top.components) - top.storage_nodes
@@ -135,6 +163,9 @@ def _tree_schedule(collective, top, g, f, w, R, gurobi_env, cfg, write_schedule=
     # postprocess), so its lane edges run against the wire; the load and the
     # capacity it consumes belong to the opposite physical edge.
     mirrored = collective == "reduce_scatter"
+    _report_reduction_bounds(
+        wfq_input_trees, top, cfg, R, reverse_phys=mirrored
+    )
 
     if not write_schedule:
         analysis = count_tree_overhead(
@@ -298,6 +329,13 @@ def all_gather_lp(top: Topology, R=None, cfg: Config = None, gurobi_env=None):
 def _run_strengthen_loop(
     base_top: Topology, cfg: Config, gurobi_env, run_round, allowed_kinds=None
 ):
+    if base_top.reduction_constraints:
+        raise OptcclError(
+            "formulation strengthening does not support reduction constraints: "
+            "it duplicates vertices, and a reduction row's +/-1 coefficients "
+            "would have to be remapped onto the duplicates. Drop --strengthen "
+            "or remove the reduction_constraints block."
+        )
     state = StrengthenState()
     top = base_top
     total_time = 0.0

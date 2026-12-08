@@ -9,6 +9,9 @@ from .reduce_scatter import build_reduce_family
 
 
 class _AllReduceFormulation:
+    # Group 0 is w1 (AllGather fan-out); group 1 is w2 (ReduceScatter fan-in).
+    fanin_groups = (1,)
+
     def __init__(self, top: Topology, T):
         self.top = top
         self.T = T

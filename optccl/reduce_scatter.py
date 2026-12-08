@@ -71,6 +71,9 @@ def build_reduce_family(top: Topology, T, subproblems, g, edgelist, f, w):
 
 
 class _ReduceScatterFormulation:
+    # The single priced group (w) is the fan-in family.
+    fanin_groups = (0,)
+
     def __init__(self, top: Topology, T):
         self.top = top
         self.T = T

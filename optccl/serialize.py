@@ -2,7 +2,7 @@ import json
 import logging
 
 from .errors import OptcclError
-from .topologies import Topology, EC, BandwidthConstraint
+from .topologies import Topology, EC, BandwidthConstraint, ReductionConstraint
 
 logger = logging.getLogger(__name__)
 
@@ -39,15 +39,23 @@ def deserialize_flow_dict(d: dict) -> dict:
 
 
 def _ser_constraint(bc) -> dict:
-    return {
+    d = {
         "name": bc.name,
         "edges": [[_ser_node(e[0]), _ser_node(e[1])] for e in bc.edges],
         "bound": bc.bound,
     }
+    if bc.kind != "bandwidth":
+        d["kind"] = bc.kind
+        d["node"] = _ser_node(bc.node)
+    return d
 
 
-def _des_constraint(bc, edge_data) -> BandwidthConstraint:
+def _des_constraint(bc, edge_data):
     edges = [(_des_node(e[0]), _des_node(e[1])) for e in bc["edges"]]
+    if bc.get("kind") == "reduction":
+        return ReductionConstraint(
+            bc["name"], _des_node(bc["node"]), bc["bound"], edge_data
+        )
     return BandwidthConstraint(bc["name"], edges, bc["bound"])
 
 

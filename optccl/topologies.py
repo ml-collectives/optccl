@@ -1,6 +1,6 @@
 import networkx as nx
 
-from collections import Counter
+from collections import Counter, defaultdict
 
 from . import symmetry
 from .errors import OptcclError
@@ -35,6 +35,35 @@ class EdgeConstraint:
 
 class BandwidthConstraint(EdgeConstraint):
     """Caps the traffic a group of links carries: every coefficient is +1."""
+
+
+class ReductionConstraint(EdgeConstraint):
+    """Caps the combining work an in-network reduction unit performs.
+
+    At a reduce node, inbound usage in excess of outbound is exactly the number
+    of partials eliminated -- one ALU operation per unit -- so the row is +1 on
+    every edge into the node and -1 on every edge out of it. A persistence
+    self-loop appears on both sides and cancels to zero, which is right: data
+    sitting still is not reduced.
+    """
+
+    kind = "reduction"
+    groups = "fanin"
+
+    def __init__(self, name: str, node, bound, edge_data):
+        coeffs = defaultdict(float)
+        for u, v in edge_data:
+            if v == node:
+                coeffs[(u, v)] += 1.0
+            if u == node:
+                coeffs[(u, v)] -= 1.0
+        coeffs = {e: c for e, c in coeffs.items() if c != 0.0}
+        if not coeffs:
+            raise OptcclError(
+                f"reduction constraint {name!r}: node {node!r} has no edges to bound"
+            )
+        super().__init__(name, list(coeffs), bound, coeffs)
+        self.node = node
 
 
 class EC:
@@ -176,6 +205,15 @@ class Topology:
                         f"bandwidth constraint {bc.name!r} references edge "
                         f"{edge!r}, which is not in the topology's edge set"
                     )
+            if bc.kind == "reduction" and bc.node not in self.reduce_nodes:
+                raise OptcclError(
+                    f"reduction constraint {bc.name!r} bounds {bc.node!r}, which "
+                    f"does not declare the 'reduce' capability"
+                )
+
+    @property
+    def reduction_constraints(self):
+        return [bc for bc in self.bandwidth_constraints if bc.kind == "reduction"]
 
     @classmethod
     def from_node_types(

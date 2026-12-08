@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 
 class _AllGatherFormulation:
+    # Pure fan-out: no group carries reduction work.
+    fanin_groups = ()
+
     def __init__(self, top: Topology, T):
         self.top = top
         self.T = T
@@ -186,6 +189,11 @@ def determine_throughput(top: Topology, gurobi_env, reverse=False):
                     == sum(f[edge] for edge in G.out_edges(node))
                 )
         for bc in top.bandwidth_constraints:
+            # Reduction rows have +/-1 coefficients and measure combining work,
+            # which this single-commodity flow relaxation cannot represent;
+            # including them here would corrupt the rate bound.
+            if bc.kind != "bandwidth":
+                continue
             m.addConstr(sum(f[orient(*edge)] for edge in bc.edges) <= bc.bound)
         for node in top.gpus:
             m.addConstr(f[("s", node)] <= x)

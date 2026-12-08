@@ -15,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 
 class _AllToAllFormulation:
+    # Path routing, no copy or combine.
+    fanin_groups = ()
+
     def __init__(self, top: Topology, T):
         self.top = top
         self.T = T

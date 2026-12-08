@@ -68,7 +68,11 @@ def project_w(w_sol, tag):
 def residual_rhs(top, g, w_sol, R, prior_tags):
     eidx = {e: i for i, e in enumerate(g.edges())}
     edge_list = list(eidx)
-    bc_list = top.bandwidth_constraints
+    # Must match decompose_trees' own constraint list: the residual vector this
+    # returns is handed straight back as its bc_rhs_override, so it has to be
+    # the same constraints in the same order -- bandwidth rows only, since the
+    # decomposer drops reduction rows.
+    bc_list = [bc for bc in top.bandwidth_constraints if bc.kind == "bandwidth"]
     bc_bounds = np.array([bc.bound for bc in bc_list], dtype=float)
     bc_edge_sets = [dict(bc.coeffs) for bc in bc_list]
 

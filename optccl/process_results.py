@@ -19,6 +19,10 @@ def _accumulate_bc_step_loads(full_schedule, top):
     """Aggregate transmitted bytes per (bandwidth-constraint, step)."""
     edge_to_bcs = defaultdict(list)
     for bc in top.bandwidth_constraints:
+        # A reduction row bounds combining work, not link time; feeding it into
+        # the per-step bottleneck would corrupt the reported latency.
+        if bc.kind != "bandwidth":
+            continue
         for edge in bc.edges:
             edge_to_bcs[edge].append(bc)
 
@@ -141,6 +145,8 @@ def stream_tree_overhead(
     """Compute the step-schedule overhead WITHOUT materializing the full schedule."""
     edge_to_bcs = defaultdict(list)
     for bc in top.bandwidth_constraints:
+        if bc.kind != "bandwidth":
+            continue
         for e in bc.edges:
             edge_to_bcs[e].append(bc)
 
@@ -207,6 +213,8 @@ def tree_bc_step_load(trees_by_origin, top, demand, C, K, R, reverse_phys=False)
     """
     edge_to_bcs = defaultdict(list)
     for bc in top.bandwidth_constraints:
+        if bc.kind != "bandwidth":
+            continue
         for e in bc.edges:
             edge_to_bcs[e].append(bc)
 
@@ -223,6 +231,63 @@ def tree_bc_step_load(trees_by_origin, top, demand, C, K, R, reverse_phys=False)
     return bc_step_load, n_steps
 
 
+def verify_reduction_bounds(
+    trees_by_origin, top, demand, C, K, R, reverse_phys=False
+):
+    """Realized combining work per reduction constraint, against its budget.
+
+    ``decompose_trees`` enforces bandwidth rows only, so a reduction bound is
+    checked here rather than imposed. Inbound usage in excess of outbound at a
+    reduce node is the count of partials eliminated, which is what the row's
+    +/-1 coefficients measure, so the realized figure is that signed sum over
+    the emitted trees.
+
+    ``reverse_phys`` must match the decomposition being checked: a fan-in
+    family is decomposed time-reversed, and a reduction row is signed, so
+    reading its lanes along the wrong direction flips the measurement rather
+    than merely relocating it.
+
+    One dict per constraint; ``ratio`` above 1 means the decomposition combines
+    more than the node was declared able to.
+    """
+    rcs = top.reduction_constraints
+    if not rcs:
+        return []
+
+    realized = defaultdict(float)
+    for ec in top.ECs:
+        o = ec.gpus[0]
+        edge_load, _ns = wfq_load_counts(
+            trees_by_origin[o], demand, C, K, R, reverse_phys=reverse_phys
+        )
+        for pe, tload in edge_load.items():
+            total = sum(tload.values())
+            if not total:
+                continue
+            for i in range(len(ec.gpus)):
+                pe_sh = (ec.shift_fn(pe[0], i), ec.shift_fn(pe[1], i))
+                for rc in rcs:
+                    c = rc.coeffs.get(pe_sh)
+                    if c:
+                        realized[rc.name] += c * total
+
+    out = []
+    for rc in rcs:
+        budget = rc.bound * R
+        got = realized[rc.name]
+        out.append(
+            {
+                "name": rc.name,
+                "node": rc.node,
+                "bound": rc.bound,
+                "budget": budget,
+                "realized": got,
+                "ratio": got / budget if budget else float("inf"),
+            }
+        )
+    return out
+
+
 def count_tree_overhead(trees_by_origin, top, demand, C, K, R, reverse_phys=False):
     """Overhead via the count-based WFQ sim."""
     bc_step_load, n_steps = tree_bc_step_load(
@@ -237,6 +302,8 @@ def count_allreduce_overhead(
     """Count-based overhead for the all_reduce (paired reduce-scatter + all-gather) pipeline."""
     edge_to_bcs = defaultdict(list)
     for bc in top.bandwidth_constraints:
+        if bc.kind != "bandwidth":
+            continue
         for e in bc.edges:
             edge_to_bcs[e].append(bc)
 

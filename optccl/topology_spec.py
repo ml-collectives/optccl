@@ -8,6 +8,7 @@ from .errors import OptcclError
 from .serialize import _des_node, deserialize_topology, load_topology, save_topology
 from .topologies import (
     BandwidthConstraint,
+    ReductionConstraint,
     Topology,
     generate_ecs,
     generate_multirail_from_topology,
@@ -88,6 +89,12 @@ def build_base_topology(data: dict) -> Topology:
     for bc in data.get("bandwidth_constraints", []):
         edges = [(_des_node(e[0]), _des_node(e[1])) for e in bc["edges"]]
         bcs.append(BandwidthConstraint(bc["name"], edges, bc["bound"]))
+
+    # In-network reduction throughput: how much combining work the node's ALU
+    # can perform, in the same units as a link bound.
+    for rc in data.get("reduction_constraints", []):
+        node = _des_node(rc["node"])
+        bcs.append(ReductionConstraint(rc["name"], node, rc["bound"], edge_data))
 
     top = Topology(components, capabilities, nics, edge_data, bcs)
     top.add_ECs(generate_ecs(top))

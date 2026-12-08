@@ -41,7 +41,7 @@ in-network reduction capacity, which is what makes S switches differ from one.
     python tools/viz/examples/gen_topo.py 8 16
     python tools/viz/examples/gen_topo.py 4 --family star
     python tools/viz/examples/gen_topo.py 8 --family star --sw-up 25 --sw-dn 100
-    python tools/viz/examples/gen_topo.py 8 --family nvswitch --sw-reduce 25
+    python tools/gen/gen_topo.py 8 --family nvswitch --sw-reduce 25
 """
 
 import argparse
