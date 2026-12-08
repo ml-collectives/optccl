@@ -6,11 +6,35 @@ from . import symmetry
 from .errors import OptcclError
 
 
-class BandwidthConstraint:
-    def __init__(self, name: str, edges, bound):
+class EdgeConstraint:
+    """A linear constraint on time-expanded edge usage.
+
+    Two axes vary. A horizon row is ``sum_e coeff[e] * w[e, t]`` summed over
+    every timestep, bounded by ``bound * R``, so it caps a volume shipped over
+    the whole schedule. A ``per_step`` row is written once per timestep against
+    ``bound`` alone: it caps what is resident at one instant, and stretching the
+    schedule does not loosen it.
+
+    ``groups`` selects which of the formulation's priced groups the row reads.
+    ``None`` means every group, which is what a bandwidth bound wants, since it
+    caps the total traffic a link carries across all phases.
+    """
+
+    kind = "bandwidth"
+    groups = None
+    per_step = False
+
+    def __init__(self, name: str, edges, bound, coeffs=None):
         self.name = name
-        self.edges = edges
+        self.edges = list(edges)
         self.bound = bound
+        self.coeffs = (
+            dict(coeffs) if coeffs is not None else {e: 1.0 for e in self.edges}
+        )
+
+
+class BandwidthConstraint(EdgeConstraint):
+    """Caps the traffic a group of links carries: every coefficient is +1."""
 
 
 class EC:

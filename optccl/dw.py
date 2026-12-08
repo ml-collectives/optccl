@@ -1,6 +1,6 @@
 import logging
 import time
-from collections import defaultdict
+from collections import defaultdict, namedtuple
 
 import gurobipy as gp
 import numpy as np
@@ -83,6 +83,48 @@ def mirrored_dw(
             R = new_R
 
 
+MasterRow = namedtuple("MasterRow", "name rhs coeffs groups")
+
+
+def _master_rows(top, T, R, etoi):
+    """The master's linking rows, one ``MasterRow`` per constraint row.
+
+    ``coeffs`` maps a time-expanded column index to its coefficient. ``etoi``
+    maps a ``(physical edge, tail timestep)`` pair to that column; a
+    layer-restricted edge (strengthening's per-(x,t) duplicates, via
+    ``top.edge_layers``) is absent at timesteps where it does not exist, so
+    every lookup has to be tolerant.
+
+    A horizon constraint collapses to a single row summed over the whole
+    schedule, with ``bound * R`` on the right: it prices a volume against the
+    time budget. A ``per_step`` constraint instead emits one row per timestep
+    with an absolute bound, because flow is normalized to one unit sourced per
+    GPU and a longer schedule does not buy more of whatever it caps.
+    """
+    rows = []
+    for bc in top.bandwidth_constraints:
+        steps = range(T) if bc.per_step else (None,)
+        for t in steps:
+            span = range(T) if t is None else (t,)
+            coeffs = defaultdict(float)
+            for tt in span:
+                for edge, coef in bc.coeffs.items():
+                    idx = etoi.get((edge, tt))
+                    if idx is not None:
+                        coeffs[idx] += coef
+            coeffs = {i: c for i, c in coeffs.items() if c != 0.0}
+            # A horizon row stays even when empty, matching the row-per-
+            # constraint the master has always built; an empty per-step row is
+            # a timestep the buffer cannot be occupied at, so it is dropped
+            # rather than asserted as vacuously true.
+            if bc.per_step and not coeffs:
+                continue
+            label = f"{bc.kind} {bc.name}" + ("" if t is None else f" t{t}")
+            rhs = bc.bound * R if t is None else bc.bound
+            rows.append(MasterRow(label, rhs, coeffs, bc.groups))
+    return rows
+
+
 def _mirrored_dw(
     top,
     T,
@@ -120,10 +162,12 @@ def _mirrored_dw(
     formulation.build(subproblems, g, edgelist)
 
     log("Generating linking constraints")
+    etoi = {((i, j), t): idx for idx, ((i, t), (j, _)) in enumerate(edgelist)}
+    rows = _master_rows(top, T, R, etoi)
     dummy = m.addVar()
-    constrs = []
-    for bc in top.bandwidth_constraints:
-        constrs.append(m.addConstr(dummy <= bc.bound * R, f"bandwidth {bc.name}"))
+    constrs = [m.addConstr(dummy <= r.rhs, r.name) for r in rows]
+    if len(rows) != len(top.bandwidth_constraints):
+        log(f"  {len(top.bandwidth_constraints)} constraints -> {len(rows)} rows")
 
     slacks = []
     lambda_constrs = {}
@@ -141,17 +185,22 @@ def _mirrored_dw(
 
     log("Computing coefficients...")
     A = np.zeros((len(constrs), gsize))
-    etoi = {((i, j), t): idx for idx, ((i, t), (j, _)) in enumerate(edgelist)}
+    for ccount, r in enumerate(rows):
+        for idx, coeff in r.coeffs.items():
+            A[ccount, idx] = coeff
 
-    # A layer-restricted edge (strengthening's per-(x,t) duplicates, via
-    # top.edge_layers) only exists at some timesteps, so look up rather than
-    # assume every (edge, t) is present.
-    for ccount, bc in enumerate(top.bandwidth_constraints):
-        for t in range(T):
-            for edge in bc.edges:
-                idx = etoi.get((edge, t))
-                if idx is not None:
-                    A[ccount, idx] = 1
+    n_groups = len(formulation.priced_groups(top.ECs[0].gpus[0]))
+    fanin = set(getattr(formulation, "fanin_groups", ()))
+    # group_mask[c, k] = does row c read priced group k? A bandwidth row reads
+    # every group, since it caps the link's total traffic. A row restricted to
+    # "fanin" reads only the fan-in families: summed over an AllReduce's two
+    # phases, the fan-out half would cancel the fan-in half it is measuring.
+    group_mask = np.ones((len(constrs), n_groups))
+    for ccount, r in enumerate(rows):
+        if r.groups == "fanin":
+            group_mask[ccount, :] = 0.0
+            for k in fanin:
+                group_mask[ccount, k] = 1.0
 
     log("Symmetrizing matrix")
     A_syms = {}
@@ -356,9 +405,16 @@ def _mirrored_dw(
 
             added_constrs = [lambda_constrs[o]]
             added_coeffs = [1]
-            coeffs = A_syms[o] @ gsum
+            if not gvals or np.all(group_mask == 1.0):
+                coeffs = A_syms[o] @ gsum
+            else:
+                per_group = np.stack([A_syms[o] @ gv for gv in gvals])
+                coeffs = (group_mask[:, : len(gvals)] * per_group.T).sum(axis=1)
             for j, constr in enumerate(constrs):
-                if coeffs[j] > 0:
+                # A reduction row's coefficients are signed, so a column can
+                # enter it negatively; test against zero rather than for
+                # positivity.
+                if coeffs[j] != 0:
                     added_constrs.append(constr)
                     added_coeffs.append(coeffs[j])
 

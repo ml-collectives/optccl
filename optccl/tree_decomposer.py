@@ -885,6 +885,7 @@ def reverse_time_expanded(g, f, w, T):
 
 
 def _build_bc_coef(ec, bc_edge_sets, edge_list, n_bc):
+    """``bc_edge_sets`` is one ``{edge: coefficient}`` map per constraint."""
     n_shifts = len(ec.gpus)
     spatial_coef = {}
     coef = np.zeros((len(edge_list), n_bc))
@@ -896,8 +897,9 @@ def _build_bc_coef(ec, bc_edge_sets, edge_list, n_bc):
             for i in range(n_shifts):
                 sh = (ec.shift_fn(u, i), ec.shift_fn(v, i))
                 for b, es in enumerate(bc_edge_sets):
-                    if sh in es:
-                        vec[b] += 1.0
+                    c = es.get(sh)
+                    if c is not None:
+                        vec[b] += c
             spatial_coef[se] = vec
         coef[eid] = vec
     return coef
@@ -925,7 +927,7 @@ def decompose_trees(
     edge_list = list(eidx)
     bc_list = top.bandwidth_constraints
     bc_bounds = np.array([bc.bound for bc in bc_list], dtype=float)
-    bc_edge_sets = [set(bc.edges) for bc in bc_list]
+    bc_edge_sets = [dict(bc.coeffs) for bc in bc_list]
     pooled_w_rhs = (not full_budget) or (len(top.ECs) != 1)
 
     decomposed_trees = {}

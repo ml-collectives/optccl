@@ -38,6 +38,19 @@ def deserialize_flow_dict(d: dict) -> dict:
     return {_parse_key(k): v for k, v in d.items()}
 
 
+def _ser_constraint(bc) -> dict:
+    return {
+        "name": bc.name,
+        "edges": [[_ser_node(e[0]), _ser_node(e[1])] for e in bc.edges],
+        "bound": bc.bound,
+    }
+
+
+def _des_constraint(bc, edge_data) -> BandwidthConstraint:
+    edges = [(_des_node(e[0]), _des_node(e[1])) for e in bc["edges"]]
+    return BandwidthConstraint(bc["name"], edges, bc["bound"])
+
+
 def serialize_topology(top: Topology) -> dict:
     data = {
         "format": "optccl-topology-cache",
@@ -48,12 +61,7 @@ def serialize_topology(top: Topology) -> dict:
         "nics": [_ser_node(n) for n in top.nics],
         "edge_data": {_key_str(k): v for k, v in top.edge_data.items()},
         "bandwidth_constraints": [
-            {
-                "name": bc.name,
-                "edges": [[_ser_node(e[0]), _ser_node(e[1])] for e in bc.edges],
-                "bound": bc.bound,
-            }
-            for bc in top.bandwidth_constraints
+            _ser_constraint(bc) for bc in top.bandwidth_constraints
         ],
         "ECs": None,
     }
@@ -94,10 +102,7 @@ def deserialize_topology(data: dict) -> Topology:
     capabilities = {_parse_key(k): set(v) for k, v in data["capabilities"].items()}
     nics = [_des_node(n) for n in data["nics"]]
     edge_data = {_parse_key(k): v for k, v in data["edge_data"].items()}
-    bcs = []
-    for bc in data["bandwidth_constraints"]:
-        edges = [(_des_node(e[0]), _des_node(e[1])) for e in bc["edges"]]
-        bcs.append(BandwidthConstraint(bc["name"], edges, bc["bound"]))
+    bcs = [_des_constraint(bc, edge_data) for bc in data["bandwidth_constraints"]]
 
     top = Topology(components, capabilities, nics, edge_data, bcs)
 

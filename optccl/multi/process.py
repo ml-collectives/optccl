@@ -70,7 +70,7 @@ def residual_rhs(top, g, w_sol, R, prior_tags):
     edge_list = list(eidx)
     bc_list = top.bandwidth_constraints
     bc_bounds = np.array([bc.bound for bc in bc_list], dtype=float)
-    bc_edge_sets = [set(bc.edges) for bc in bc_list]
+    bc_edge_sets = [dict(bc.coeffs) for bc in bc_list]
 
     w_tags = {tag: project_w(w_sol, tag) for tag in prior_tags}
     load = np.zeros(len(bc_list))
