@@ -1,0 +1,325 @@
+<title>Where the Switch Sits</title>
+<style>
+:root{
+  --ground:#f6f8fb; --surface:#ffffff; --sunken:#eef2f7;
+  --ink:#131821; --ink-soft:#586377; --hair:#dce2eb;
+  --gpu:#2a78d6; --switch:#eb6834; --direct:#c97b35; --via:#1a8c7e;
+  --flag:#b4460e;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --ground:#10141a; --surface:#171d25; --sunken:#1d242e;
+    --ink:#e7ecf3; --ink-soft:#95a1b2; --hair:#2b333f;
+    --gpu:#5699e8; --switch:#f5834f; --direct:#e0a269; --via:#38b7a6;
+    --flag:#fb923c;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#10141a; --surface:#171d25; --sunken:#1d242e;
+  --ink:#e7ecf3; --ink-soft:#95a1b2; --hair:#2b333f;
+  --gpu:#5699e8; --switch:#f5834f; --direct:#e0a269; --via:#38b7a6;
+  --flag:#fb923c;
+}
+*{box-sizing:border-box}
+body{
+  background:var(--ground); color:var(--ink);
+  font:400 16px/1.65 var(--sans);
+  margin:0; padding:clamp(1.5rem,4vw,3.5rem) 1.25rem 5rem;
+}
+.wrap{max-width:60rem;margin:0 auto;display:flex;flex-direction:column;gap:2.75rem}
+.lede{max-width:34rem;display:flex;flex-direction:column;gap:.9rem}
+h1{
+  font-size:clamp(1.9rem,4.5vw,2.7rem); font-weight:760; line-height:1.08;
+  letter-spacing:-.025em; margin:0; text-wrap:balance;
+}
+.kicker{
+  font:600 11px/1 var(--mono); letter-spacing:.14em; text-transform:uppercase;
+  color:var(--ink-soft); margin:0;
+}
+p{margin:0}
+.lede p{color:var(--ink-soft)}
+.lede strong{color:var(--ink);font-weight:650}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(19rem,1fr));gap:1.5rem}
+.card{
+  background:var(--surface); border:1px solid var(--hair); border-radius:5px;
+  padding:1.1rem 1.1rem 1.25rem; display:flex; flex-direction:column; gap:.6rem;
+}
+.card h2{
+  font:650 1.02rem/1.25 var(--sans); letter-spacing:-.012em; margin:0;
+  display:flex; align-items:baseline; gap:.5rem; flex-wrap:wrap;
+}
+.card h2 code{font:600 12px var(--mono);color:var(--ink-soft);letter-spacing:0}
+.role{font-size:.88rem;color:var(--ink-soft);margin:0}
+figure{margin:0}
+.topo{display:block;width:100%;max-width:100%;height:auto;color:var(--ink)}
+.topo .faint{stroke:currentColor;stroke-opacity:.15;stroke-width:1.75;fill:none}
+.topo .hi-dir{stroke:var(--direct);stroke-width:3.25;fill:none;stroke-linecap:round}
+.topo .hi-sw{stroke:var(--via);stroke-width:5;fill:none;stroke-linecap:round}
+.topo .hi-sw-thin{stroke:var(--via);stroke-width:3.25;fill:none;stroke-linecap:round}
+.topo .hi-sw-halo{stroke:var(--surface);stroke-width:9;fill:none}
+.topo .gpu{fill:var(--gpu)}
+.topo .gpu-dim{fill-opacity:.3}
+.topo .sw{fill:var(--switch);stroke:var(--surface);stroke-width:2.5}
+.topo .nlabel{fill:#fff;font:650 12px var(--mono);text-anchor:middle}
+.topo .gpu-dim+.nlabel{fill-opacity:.55}
+.topo .blabel{fill:var(--ink-soft);font:500 12.5px var(--mono)}
+.sum{
+  font:500 13px/1.5 var(--mono); color:var(--ink-soft);
+  background:var(--sunken); border-radius:4px; padding:.6rem .7rem;
+  display:flex; flex-direction:column; gap:.15rem;
+}
+.sum b{color:var(--ink);font-weight:650}
+.sum .tot{color:var(--ink)}
+.flag .sum{box-shadow:inset 3px 0 0 var(--flag)}
+.flag .sum .tot{color:var(--flag);font-weight:650}
+table{border-collapse:collapse;width:100%;font-size:.93rem}
+caption{
+  text-align:left; font:600 11px/1 var(--mono); letter-spacing:.14em;
+  text-transform:uppercase; color:var(--ink-soft); padding-bottom:.7rem;
+}
+th,td{text-align:left;padding:.5rem .7rem;border-bottom:1px solid var(--hair)}
+th{font:600 12px var(--mono);color:var(--ink-soft);letter-spacing:.02em}
+td.n{font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.odd td{color:var(--flag)}
+.scroll{overflow-x:auto}
+.note{
+  max-width:38rem; border-left:2px solid var(--hair); padding-left:1.1rem;
+  display:flex; flex-direction:column; gap:.7rem; color:var(--ink-soft);
+}
+.note h3{font:650 .98rem var(--sans);color:var(--ink);margin:0}
+.note code{font:500 13px var(--mono);color:var(--ink)}
+</style>
+<div class="wrap">
+<header class="lede">
+  <p class="kicker">AllReduce scale-up study</p>
+  <h1>Where the switch sits</h1>
+  <p>Four single-node fabrics, drawn at 6 GPUs. In each one <strong>GPU 1</strong> is lit
+  and its own links are drawn in full colour; everything else is faded. Teal links run
+  <strong>through a switch</strong>, amber links go <strong>GPU to GPU directly</strong>.
+  Every link is bidirectional.</p>
+  <p>The point to notice: three of these four give every GPU <strong>exactly 25 GB/s of
+  egress</strong>. They only differ in how that budget is cut up. The fourth is the odd
+  one out, and it is the one that caused the confusion.</p>
+</header>
+
+<div class="grid">
+  <div class="card">
+    <h2>Star <code>star</code></h2>
+    <p class="role">The switch is the only path. One fat uplink.</p>
+    <figure>
+      <svg class="topo" viewBox="0 0 400 320" role="img" aria-label="Six GPUs in a ring, each with one link to a single central switch. GPU 1's single 25 GB/s uplink is highlighted.">
+  <g>
+    <line class="faint" x1="299.6" y1="102.5" x2="210.4" y2="154"/>
+    <line class="faint" x1="299.6" y1="217.5" x2="210.4" y2="166"/>
+    <line class="faint" x1="200" y1="275" x2="200" y2="172"/>
+    <line class="faint" x1="100.4" y1="217.5" x2="189.6" y2="166"/>
+    <line class="faint" x1="100.4" y1="102.5" x2="189.6" y2="154"/>
+    <line class="hi-sw" x1="200" y1="45" x2="200" y2="148"/>
+    <rect class="sw" x="188" y="148" width="24" height="24" rx="3"/>
+    <circle class="gpu" cx="200" cy="30" r="15"/>
+    <text class="nlabel" x="200" y="34">1</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="95" r="15"/>
+    <text class="nlabel" x="312.6" y="99">2</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="225" r="15"/>
+    <text class="nlabel" x="312.6" y="229">3</text>
+    <circle class="gpu gpu-dim" cx="200" cy="290" r="15"/>
+    <text class="nlabel" x="200" y="294">4</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="225" r="15"/>
+    <text class="nlabel" x="87.4" y="229">5</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="95" r="15"/>
+    <text class="nlabel" x="87.4" y="99">6</text>
+    <text class="blabel" x="214" y="104">25 GB/s</text>
+  </g>
+      </svg>
+    </figure>
+    <div class="sum"><span><b>1</b> uplink &times; 25 GB/s</span><span class="tot">egress = 25 GB/s</span></div>
+  </div>
+  <div class="card">
+    <h2>NVSwitch <code>nvswitch</code></h2>
+    <p class="role">The same pipe, split across 4 switches. Still the only path.</p>
+    <figure>
+      <svg class="topo" viewBox="0 0 400 320" role="img" aria-label="Six GPUs in a ring and four switches in a row at the centre. Every GPU links to every switch. GPU 1's four 6.25 GB/s uplinks are highlighted.">
+  <g>
+    <line class="faint" x1="298.5" y1="100.1" x2="145.3" y2="155.9"/>
+    <line class="faint" x1="299.1" y1="101.5" x2="188.8" y2="154.8"/>
+    <line class="faint" x1="300.4" y1="103.7" x2="231.7" y2="153"/>
+    <line class="faint" x1="303.8" y1="107.2" x2="273" y2="150.2"/>
+    <line class="faint" x1="298.5" y1="219.9" x2="145.3" y2="164.1"/>
+    <line class="faint" x1="299.1" y1="218.5" x2="188.8" y2="165.2"/>
+    <line class="faint" x1="300.4" y1="216.3" x2="231.7" y2="167"/>
+    <line class="faint" x1="303.8" y1="212.8" x2="273" y2="169.8"/>
+    <line class="faint" x1="193.2" y1="276.6" x2="139.4" y2="170.7"/>
+    <line class="faint" x1="197.5" y1="275.2" x2="180" y2="171.8"/>
+    <line class="faint" x1="202.5" y1="275.2" x2="220" y2="171.8"/>
+    <line class="faint" x1="206.8" y1="276.6" x2="260.6" y2="170.7"/>
+    <line class="faint" x1="96.2" y1="212.8" x2="127" y2="169.8"/>
+    <line class="faint" x1="99.6" y1="216.3" x2="168.3" y2="167"/>
+    <line class="faint" x1="100.9" y1="218.5" x2="211.2" y2="165.2"/>
+    <line class="faint" x1="101.5" y1="219.9" x2="254.7" y2="164.1"/>
+    <line class="faint" x1="96.2" y1="107.2" x2="127" y2="150.2"/>
+    <line class="faint" x1="99.6" y1="103.7" x2="168.3" y2="153"/>
+    <line class="faint" x1="100.9" y1="101.5" x2="211.2" y2="154.8"/>
+    <line class="faint" x1="101.5" y1="100.1" x2="254.7" y2="155.9"/>
+    <line class="hi-sw-thin" x1="193.2" y1="43.4" x2="139.4" y2="149.3"/>
+    <line class="hi-sw-thin" x1="197.5" y1="44.8" x2="180" y2="148.2"/>
+    <line class="hi-sw-thin" x1="202.5" y1="44.8" x2="220" y2="148.2"/>
+    <line class="hi-sw-thin" x1="206.8" y1="43.4" x2="260.6" y2="149.3"/>
+    <rect class="sw" x="123" y="149" width="22" height="22" rx="3"/>
+    <rect class="sw" x="167" y="149" width="22" height="22" rx="3"/>
+    <rect class="sw" x="211" y="149" width="22" height="22" rx="3"/>
+    <rect class="sw" x="255" y="149" width="22" height="22" rx="3"/>
+    <circle class="gpu" cx="200" cy="30" r="15"/>
+    <text class="nlabel" x="200" y="34">1</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="95" r="15"/>
+    <text class="nlabel" x="312.6" y="99">2</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="225" r="15"/>
+    <text class="nlabel" x="312.6" y="229">3</text>
+    <circle class="gpu gpu-dim" cx="200" cy="290" r="15"/>
+    <text class="nlabel" x="200" y="294">4</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="225" r="15"/>
+    <text class="nlabel" x="87.4" y="229">5</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="95" r="15"/>
+    <text class="nlabel" x="87.4" y="99">6</text>
+    <text class="blabel" x="248" y="78">4 links,</text>
+    <text class="blabel" x="248" y="94">6.25 GB/s each</text>
+  </g>
+      </svg>
+    </figure>
+    <div class="sum"><span><b>4</b> uplinks &times; 6.25 GB/s</span><span class="tot">egress = 25 GB/s</span></div>
+  </div>
+  <div class="card">
+    <h2>Fully-connected <code>fc:nosw</code></h2>
+    <p class="role">No switch at all. The budget goes to peers instead.</p>
+    <figure>
+      <svg class="topo" viewBox="0 0 400 320" role="img" aria-label="Six GPUs in a ring, every GPU linked directly to every other. GPU 1's five 5 GB/s peer links are highlighted. No switch present.">
+  <g>
+    <line class="faint" x1="312.6" y1="110" x2="312.6" y2="210"/>
+    <line class="faint" x1="305.1" y1="108" x2="207.5" y2="277"/>
+    <line class="faint" x1="299.6" y1="102.5" x2="100.4" y2="217.5"/>
+    <line class="faint" x1="297.6" y1="95" x2="102.4" y2="95"/>
+    <line class="faint" x1="299.6" y1="232.5" x2="213" y2="282.5"/>
+    <line class="faint" x1="297.6" y1="225" x2="102.4" y2="225"/>
+    <line class="faint" x1="299.6" y1="217.5" x2="100.4" y2="102.5"/>
+    <line class="faint" x1="187" y1="282.5" x2="100.4" y2="232.5"/>
+    <line class="faint" x1="192.5" y1="277" x2="94.9" y2="108"/>
+    <line class="faint" x1="87.4" y1="210" x2="87.4" y2="110"/>
+    <line class="hi-dir" x1="213" y1="37.5" x2="299.6" y2="87.5"/>
+    <line class="hi-dir" x1="207.5" y1="43" x2="305.1" y2="212"/>
+    <line class="hi-dir" x1="192.5" y1="43" x2="94.9" y2="212"/>
+    <line class="hi-dir" x1="187" y1="37.5" x2="100.4" y2="87.5"/>
+    <path class="hi-dir" d="M 200 45 Q 255 160 200 275"/>
+    <circle class="gpu" cx="200" cy="30" r="15"/>
+    <text class="nlabel" x="200" y="34">1</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="95" r="15"/>
+    <text class="nlabel" x="312.6" y="99">2</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="225" r="15"/>
+    <text class="nlabel" x="312.6" y="229">3</text>
+    <circle class="gpu gpu-dim" cx="200" cy="290" r="15"/>
+    <text class="nlabel" x="200" y="294">4</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="225" r="15"/>
+    <text class="nlabel" x="87.4" y="229">5</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="95" r="15"/>
+    <text class="nlabel" x="87.4" y="99">6</text>
+    <text class="blabel" x="238" y="60">5 links,</text>
+    <text class="blabel" x="238" y="76">5 GB/s each</text>
+  </g>
+      </svg>
+    </figure>
+    <div class="sum"><span><b>5</b> peer links &times; 5 GB/s</span><span class="tot">egress = 25 GB/s</span></div>
+  </div>
+  <div class="card flag">
+    <h2>Fully-connected + switch <code>fc:plain / fc:mcast</code></h2>
+    <p class="role">Both at once &mdash; the mesh <em>and</em> a switch. Extra capacity, not redistributed.</p>
+    <figure>
+      <svg class="topo" viewBox="0 0 400 320" role="img" aria-label="Six GPUs fully meshed plus a central switch. GPU 1 has five amber peer links and one teal uplink highlighted, totalling 50 GB per second of egress.">
+  <g>
+    <line class="faint" x1="312.6" y1="110" x2="312.6" y2="210"/>
+    <line class="faint" x1="305.1" y1="108" x2="207.5" y2="277"/>
+    <line class="faint" x1="299.6" y1="102.5" x2="100.4" y2="217.5"/>
+    <line class="faint" x1="297.6" y1="95" x2="102.4" y2="95"/>
+    <line class="faint" x1="299.6" y1="232.5" x2="213" y2="282.5"/>
+    <line class="faint" x1="297.6" y1="225" x2="102.4" y2="225"/>
+    <line class="faint" x1="299.6" y1="217.5" x2="100.4" y2="102.5"/>
+    <line class="faint" x1="187" y1="282.5" x2="100.4" y2="232.5"/>
+    <line class="faint" x1="192.5" y1="277" x2="94.9" y2="108"/>
+    <line class="faint" x1="87.4" y1="210" x2="87.4" y2="110"/>
+    <line class="hi-dir" x1="213" y1="37.5" x2="299.6" y2="87.5"/>
+    <line class="hi-dir" x1="207.5" y1="43" x2="305.1" y2="212"/>
+    <line class="hi-dir" x1="192.5" y1="43" x2="94.9" y2="212"/>
+    <line class="hi-dir" x1="187" y1="37.5" x2="100.4" y2="87.5"/>
+    <path class="hi-dir" d="M 200 45 Q 255 160 200 275"/>
+    <line class="faint" x1="299.6" y1="102.5" x2="210.4" y2="154"/>
+    <line class="faint" x1="299.6" y1="217.5" x2="210.4" y2="166"/>
+    <line class="faint" x1="200" y1="275" x2="200" y2="172"/>
+    <line class="faint" x1="100.4" y1="217.5" x2="189.6" y2="166"/>
+    <line class="faint" x1="100.4" y1="102.5" x2="189.6" y2="154"/>
+    <line class="hi-sw-halo" x1="200" y1="45" x2="200" y2="148"/>
+    <line class="hi-sw" x1="200" y1="45" x2="200" y2="148"/>
+    <rect class="sw" x="188" y="148" width="24" height="24" rx="3"/>
+    <circle class="gpu" cx="200" cy="30" r="15"/>
+    <text class="nlabel" x="200" y="34">1</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="95" r="15"/>
+    <text class="nlabel" x="312.6" y="99">2</text>
+    <circle class="gpu gpu-dim" cx="312.6" cy="225" r="15"/>
+    <text class="nlabel" x="312.6" y="229">3</text>
+    <circle class="gpu gpu-dim" cx="200" cy="290" r="15"/>
+    <text class="nlabel" x="200" y="294">4</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="225" r="15"/>
+    <text class="nlabel" x="87.4" y="229">5</text>
+    <circle class="gpu gpu-dim" cx="87.4" cy="95" r="15"/>
+    <text class="nlabel" x="87.4" y="99">6</text>
+    <text class="blabel" x="238" y="60">5 peer links,</text>
+    <text class="blabel" x="238" y="76">5 GB/s each</text>
+    <text class="blabel" x="150" y="128" text-anchor="end">+ uplink,</text>
+    <text class="blabel" x="150" y="144" text-anchor="end">25 GB/s</text>
+  </g>
+      </svg>
+    </figure>
+    <div class="sum"><span><b>5</b> peer links &times; 5 GB/s</span><span><b>1</b> uplink &times; 25 GB/s</span><span class="tot">egress = 50 GB/s</span></div>
+  </div>
+</div>
+
+<div class="scroll">
+<table>
+  <caption>What one GPU gets, at n = 6</caption>
+  <thead><tr>
+    <th>Fabric</th><th>Direct links</th><th>Switch links</th>
+    <th>Egress</th><th>Switch is&hellip;</th>
+  </tr></thead>
+  <tbody>
+    <tr><td>Star</td><td class="n">&mdash;</td><td class="n">1 &times; 25</td>
+        <td class="n">25 GB/s</td><td>the only path</td></tr>
+    <tr><td>NVSwitch</td><td class="n">&mdash;</td><td class="n">4 &times; 6.25</td>
+        <td class="n">25 GB/s</td><td>the only path, striped</td></tr>
+    <tr><td>Ring</td><td class="n">2 &times; 25</td><td class="n">1 &times; 25</td>
+        <td class="n">75 GB/s</td><td>1 of 3 paths</td></tr>
+    <tr><td>Fully-connected</td><td class="n">5 &times; 5</td><td class="n">&mdash;</td>
+        <td class="n">25 GB/s</td><td>absent</td></tr>
+    <tr class="odd"><td>Fully-connected + switch</td><td class="n">5 &times; 5</td>
+        <td class="n">1 &times; 25</td><td class="n">50 GB/s</td>
+        <td>an extra path on top</td></tr>
+  </tbody>
+</table>
+</div>
+
+<div class="note">
+  <h3>Why does a fully-connected topology have a switch at all?</h3>
+  <p>Because otherwise there is nothing to study. <code>copy</code> and <code>reduce</code>
+  are properties of a <em>switch</em>, and GPUs already hold both implicitly, so a bare
+  mesh cannot express the pass-through / copy / reduce / copy+reduce comparison that every
+  other panel is built on &mdash; all four variants would be the identical topology.
+  Adding the switch is what makes the question askable.</p>
+  <p>The cost is the last row above. The mesh keeps its full 25 GB/s budget <em>and</em>
+  the switch adds another 25, so that fabric has twice the egress of the star. This is the
+  same convention the ring already uses (ring GPUs get 75), so it is not new &mdash; but it
+  means <code>fc:mcast</code> versus <code>star:mcast</code> is not a fair fight, while
+  <code>fc:nosw</code> versus <code>star:plain</code> is: both sit at 25.</p>
+  <h3>And why does splitting one switch into four change nothing?</h3>
+  <p>A flow problem only sees cut capacity. One 25 GB/s uplink and four 6.25 GB/s uplinks
+  to four identical switches are the same cut, so the LP bound is identical &mdash; which
+  is exactly what the solved numbers show: <code>nvswitch:plain</code> matches
+  <code>star:plain</code> to the digit at 4, 8 and 16 GPUs.</p>
+</div>
+</div>
