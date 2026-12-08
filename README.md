@@ -195,6 +195,12 @@ A spec describes a **single-node** topology as a flat list of *components*, each
 
 A component with no capabilities is a pure pass-through switch. Declaring `gpu` auto-fills `storage`/`copy`/`reduce`. A zero-cost persistence self-loop is added automatically for every `storage` component.
 
+A `storage` component may additionally declare a `capacity`: a bound on how much data may *sit* there at any one timestep, measured on its persistence self-loop. Capacity is in per-GPU shards, the LP's normalized data unit — `"capacity": 2` means the buffer holds at most twice what one GPU contributes — and unlike a bandwidth bound it does not scale with `R`: a longer schedule buys more bytes over a link, never more memory. Omit the field for an unbounded buffer, which is the behaviour of every topology that predates it.
+
+Two consequences worth knowing. A capacity is part of a component's identity for symmetry detection, so bounding one GPU of an otherwise symmetric set splits it out of its equivalence class (and makes the solve correspondingly larger) rather than being quietly applied to its peers. And the bound is enforced in the LP only — the tree decomposition and the step-schedule simulator have no notion of occupancy, so a schedule emitted from a capacity-bounded solve is not re-checked against the bound downstream.
+
+A `reduce` component may be given a throughput bound of its own through a top-level `reduction_constraints` block, each entry naming a `node` and a `bound` in the same units as a link bound. It caps the *combining work* the node performs: inbound usage in excess of outbound is the number of partials eliminated, so the row counts one unit per ALU operation rather than per byte moved. Because the rate `R` is chosen by a single-commodity relaxation that cannot see copy or reduce, a binding reduction bound surfaces as an infeasible solve rather than a longer one — pass a larger `-r` to price it. It is also incompatible with `--strengthen`, which duplicates vertices the signed coefficients would have to be remapped onto, and the tree decomposition drops it, so the realized combining work is verified after the fact instead of imposed.
+
 ```json
 {
   "format": "optccl-topology-spec",
@@ -202,7 +208,7 @@ A component with no capabilities is a pure pass-through switch. Declaring `gpu` 
     {"id": ["g", 1], "capabilities": ["gpu"]},
     {"id": ["g", 2], "capabilities": ["gpu"]},
     {"id": ["nv", 1], "capabilities": []},
-    {"id": ["m", 1], "capabilities": ["storage", "copy"]},
+    {"id": ["m", 1], "capabilities": ["storage", "copy"], "capacity": 2},
     {"id": ["n", 1], "capabilities": []}
   ],
   "nics": [["n", 1]],
