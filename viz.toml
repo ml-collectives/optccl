@@ -1,0 +1,25 @@
+# Config for the schedule visualizer. Pass with --config; keeps optccl.toml
+# exact for real experiments.
+#
+#   optccl run all_gather tools/viz/examples/ring_plain_8.json 1 \
+#       --config viz.toml --write-schedule -o plain_8.json
+#
+# Gitignored (*.toml), like every other local config.
+
+[algorithm]
+# Serial tree decomposition -- see optccl.toml for why this is required.
+n_workers = 1
+time_steps = 4
+
+[output]
+# Emit every EC member, not just one representative origin. Without this the
+# viz silently under-reports per-link load by the size of the equivalence
+# class, and leaf GPUs of the representative tree appear to send nothing.
+expand_schedule_symmetry = true
+
+# Coarser chunks. The default (500) writes ~200k chunks per source, which at
+# 16 GPUs is a 1.6 GB schedule the viz cannot load. 100000 keeps objectives
+# and per-link volumes identical while cutting the file ~180x; the realized-
+# latency overhead figure drifts up to ~1% from chunk rounding, so don't use
+# this config for overhead numbers you intend to report.
+uniform_chunk_size = 100000

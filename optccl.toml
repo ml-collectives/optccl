@@ -1,0 +1,31 @@
+# Local OptCCL config. Auto-loaded from ./optccl.toml by every subcommand,
+# so no --config flag is needed.
+#
+# Gitignored (*.toml) because it may hold Gurobi WLS credentials.
+
+[algorithm]
+# Serial tree decomposition. REQUIRED for trustworthy experiments.
+#
+# With the default (-1 = all cores) the parallel decomposition can return a
+# schedule that does not match the objective the solver reports. On the
+# ring+multicast example it reports 13.333 link-hops while the emitted
+# schedule actually moves 16.000 -- i.e. it silently discards the switch
+# fan-out the LP found. Serial decomposition returns 13.333 as promised.
+#
+# It also removes run-to-run variance (a100 AllGather swung ~2% between
+# identical invocations), so comparisons between configurations are stable.
+n_workers = 1
+
+# Solve AllReduce with the joint paired LP, not by solving AllGather and
+# doubling it. Reflection is only a valid *upper* bound: it prices each phase
+# against its own bound independently, which misses that copy and reduce use
+# complementary resources. On star:mcast at 4 GPUs it reports 24 s where the
+# paired LP achieves 16 s, erasing the copy+reduce superadditivity entirely.
+all_reduce_via_reflection = false
+
+time_steps = 4
+
+[output]
+# Emit every EC member, not just one representative origin. Without this the
+# viz under-reports per-link load by the size of the equivalence class.
+expand_schedule_symmetry = true
