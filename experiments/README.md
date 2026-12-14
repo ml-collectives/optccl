@@ -1,11 +1,16 @@
-# When does a switch capability pay off?
+# Experiments
 
-A pass-through switch routes flow. A capable one may also **copy** (fan one
-inbound copy out to many) and **reduce** (combine many inbound partials into
-one). These tools answer when those capabilities lower a collective's
-*latency*, as opposed to only its traffic — analytically, in
-[`lib/cutmodel.py`](lib/cutmodel.py), and against the LP, in
-[`bound/validate_bound.py`](bound/validate_bound.py).
+The driving question is **when a switch capability pays off**. A pass-through
+switch routes flow; a capable one may also **copy** (fan one inbound copy out to
+many) and **reduce** (combine many inbound partials into one). Most of what
+follows answers when those capabilities lower a collective's *latency*, as
+opposed to only its traffic — analytically, in [`lib/cutmodel.py`](lib/cutmodel.py),
+and against the LP, in [`bound/validate_bound.py`](bound/validate_bound.py).
+
+Two later lines of work ask the same "what has to cross the narrow tier"
+question without touching capability at all: [oversubscription](#oversubscription)
+dilutes the gain, and [buffers](#buffers) turn out not to bind. Both are
+summarized below and written up in [`notes/`](notes/).
 
 | | |
 |---|---|
@@ -259,3 +264,79 @@ fabric is not as bad as the naive copy count suggests.
 `gen_topo.py --family twotier` builds these, with `leafcap` and `spinecap`
 giving copy+reduce to one tier only so a result can be attributed, and
 `--oversub` narrowing the leaf→spine links relative to the GPUs behind them.
+
+Which tier to give capability to depends entirely on the mix. At 1:1
+(`mix_out_place/mix_twotier_16.csv`, 16 GPUs, 4×4, all links 25 GB/s, bisected
+`lp_s` in seconds — lower is better):
+
+| mix | `plain` | `leafcap` | `spinecap` | `mcast` |
+|---|---|---|---|---|
+| `tp` | 3.843 | **2.562** | 3.548 | 2.562 |
+| `tp_dp` | 30.734 | 30.734 | **20.516** | 20.516 |
+| `fsdp` | 38.427 | 30.734 | 33.417 | **20.516** |
+| `moe` | 30.734 | 30.734 | 30.734 | 30.734 |
+| `decode` | 0.024 | **0.016** | 0.022 | 0.016 |
+
+`tp` is leaf-local, so the leaf alone buys the whole win and the spine buys
+almost nothing. `tp_dp`'s DP groups are rail-aligned and cross the spine, so it
+is the mirror image. `fsdp` is the only mix that genuinely needs both tiers.
+`moe` is the null — see [`notes/week-2026-11-02.md`](notes/week-2026-11-02.md)
+and the correction above it.
+
+Read that table as "which tier cuts this mix's load", not as "which tier to buy".
+It is built from `lp_s`, which conflates a capability cutting egress with a
+capability moving the *binding* cut, and the two come apart — see
+[`notes/week-2026-10-26.md`](notes/week-2026-10-26.md) for the caveat and what
+re-bisecting against a perturbed capacity says instead.
+
+## Oversubscription
+
+[`oversub/oversub_sweep.py`](oversub/oversub_sweep.py) narrows the leaf→spine
+links and asks what is left of the capability gain, against the volume ceiling
+the cut model allows (`oversub_out/oversub_sweep.csv`, `mcast` over `plain`):
+
+| mix | 1:1 | 2:1 | 4:1 | 8:1 | ceiling |
+|---|---|---|---|---|---|
+| `tp_dp` | 1.502 | 1.502 | 1.502 | 1.502 | 1.500 |
+| `fsdp` | 1.875 | 1.875 | 1.875 | 1.502 | 1.875 |
+| `moe` | 1.104 | 1.000 | 1.006 | 1.000 | 1.105 |
+| `tp` | 1.501 | — | 1.488 | — | 1.500 |
+
+`tp_dp` and `fsdp` hold their ceiling across the sweep: oversubscribing the
+spine makes everything slower without changing what capability is worth, because
+it narrows a link both variants have to cross. `moe` only ever reaches its
+ceiling at 1:1 and collapses to 1.00x the moment the spine narrows, which is the
+same null the notes chase down — its All-to-All half is `neutral_share = 0.714`
+of the bytes and no switch can touch them.
+
+## Buffers
+
+[`memcap/run_experiment.py`](memcap/run_experiment.py) bounds how much data may
+*sit* at a component per timestep (the `capacity` spec field) and asks what that
+costs. On a star with wide uplinks and narrow downlinks, AllGather traffic is
+`n**2` and the predicted cost of a GPU buffer below one shard is
+
+    traffic(c) = n**2 + n * max(0, 1 - c)
+
+which the LP reproduces exactly (n=4: 16.0 uncapped, 18.0 at `c=0.5`, 20.0 at
+`c=0`). **A bound on the switch buffer does not bind at all** — a zero-byte
+switch matches the uncapped baseline — because the LP's bandwidth rows are a
+budget over the whole horizon rather than a per-step rate, so flow can stay in
+transit instead of resident. That null is the point of the experiment: it says
+deep switch buffers are not what these schedules are short of.
+
+## Scaling
+
+[`scaling/`](scaling/) plots the metrics OptCCL reports against GPU count, one
+panel per topology family, and sweeps `K`. It has its own
+[README](scaling/README.md) — it is the largest and fussiest of these tools, and
+the K/C quantization notes there are load-bearing for every number elsewhere in
+this directory.
+
+## Notes
+
+[`notes/`](notes/) holds the weekly write-ups in date order, each with the
+figures it refers to. They are the running argument; this README is the
+settled part. Where the two disagree, the later note wins —
+[`week-2026-11-02.md`](notes/week-2026-11-02.md) in particular carries a
+correction banner for a conclusion that a later probe reversed.
