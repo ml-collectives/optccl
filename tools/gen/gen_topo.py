@@ -273,6 +273,7 @@ def main():
         if args.family == "twotier" and n % args.gpus_per_node:
             raise SystemExit(f"{n} GPUs does not divide into nodes of "
                              f"{args.gpus_per_node}")
+        os.makedirs(args.outdir, exist_ok=True)
         for variant in variants:
             path = os.path.join(args.outdir, f"{args.family}_{variant}_{n}{slug}.json")
             with open(path, "w") as fh:
